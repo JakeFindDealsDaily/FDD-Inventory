@@ -1,0 +1,58 @@
+# Azure Container Apps managed environment definition.
+# Deploy with:
+#   az containerapp create --resource-group <rg> --name excel-mcp \
+#     --environment <env-name> --yaml azure/containerapp.yaml
+#
+# Replace all <...> placeholders before deploying.
+
+name: excel-mcp
+location: eastus
+
+properties:
+  managedEnvironmentId: /subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.App/managedEnvironments/<env-name>
+
+  configuration:
+    ingress:
+      external: true
+      targetPort: 3000
+      transport: http
+    secrets:
+      - name: entra-client-secret
+        value: <ENTRA_CLIENT_SECRET>
+      - name: token-encryption-key
+        value: <TOKEN_ENCRYPTION_KEY>
+
+  template:
+    containers:
+      - name: excel-mcp
+        image: <your-registry>.azurecr.io/excel-mcp-server:latest
+        resources:
+          cpu: 0.25
+          memory: 0.5Gi
+        env:
+          - name: ENTRA_CLIENT_ID
+            value: <ENTRA_CLIENT_ID>
+          - name: ENTRA_TENANT_ID
+            value: common          # multi-tenant; change to your tenant ID for single-tenant
+          - name: ENTRA_REDIRECT_URI
+            value: https://<your-app-fqdn>/oauth/callback
+          - name: ENTRA_CLIENT_SECRET
+            secretRef: entra-client-secret
+          - name: TOKEN_ENCRYPTION_KEY
+            secretRef: token-encryption-key
+          - name: DB_PATH
+            value: /data/excel-mcp.db
+          - name: NODE_ENV
+            value: production
+        volumeMounts:
+          - mountPath: /data
+            volumeName: sqlite-data
+
+    volumes:
+      - name: sqlite-data
+        storageType: AzureFile
+        storageName: <azure-files-storage-name>  # create with az containerapp env storage set
+
+    scale:
+      minReplicas: 1   # keep 1 warm replica so SQLite is always accessible
+      maxReplicas: 1   # SQLite can't handle multi-replica writes; bump if you migrate to Postgres
